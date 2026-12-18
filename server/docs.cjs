@@ -35,6 +35,7 @@ const applicationFields = {
 const application = object({
   ...applicationFields, id: string, studyTitle: string, status: applicationStatus, submittedAt: string, updatedAt: string,
   applicantName: { ...string, nullable: true }, applicantEmail: { ...string, nullable: true },
+  decisionNote: { ...string, nullable: true },
 })
 const login = { role: 'patient', username: 'patient_1', password: 'Patient123' }
 const register = { name: 'Demo Volunteer', username: 'volunteer_demo', password: 'Volunteer123' }
@@ -116,8 +117,12 @@ const schema = {
     '/admin/applications/{id}': {
       patch: operation('Admin applications', 'Record or revise a decision', {
         access: true, parameter: id,
-        body: object({ status: { ...string, enum: ['invited', 'ineligible', 'invitation_cancelled'] }, expectedStatus: applicationStatus }, ['status']),
-        example: { status: 'invited', expectedStatus: 'submitted' }, schema: object({ application }), errors: [400, 409],
+        body: object({
+          status: { ...string, enum: ['invited', 'ineligible', 'invitation_cancelled'] },
+          expectedStatus: applicationStatus, note: { ...string, maxLength: 500 },
+        }, ['status']),
+        example: { status: 'invited', expectedStatus: 'submitted', note: 'Please contact the study team to arrange a screening visit.' },
+        schema: object({ application }), errors: [400, 409],
       }),
     },
     '/admin/users': { get: operation('Admin users', 'List accounts', { access: true, schema: object({ users: array(account) }) }) },

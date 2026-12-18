@@ -78,6 +78,7 @@ export default function TrialApplications({ user, list, catalog, queuePage = fal
   )
   const [busy, setBusy] = useState(false)
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
+  const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({})
 
   function refresh() {
     setFeedback('')
@@ -105,12 +106,14 @@ export default function TrialApplications({ user, list, catalog, queuePage = fal
   }
 
   function recordDecision(item: Application, status: Decision) {
+    const note = decisionNotes[item.id] ?? ''
     void runAction(async () => {
       const { application } = await api<{ application: Application }>(`${endpoint}/${item.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status, expectedStatus: item.status }),
+        body: JSON.stringify({ status, expectedStatus: item.status, note }),
       })
       update(application)
+      setDecisionNotes(current => ({ ...current, [item.id]: '' }))
     })
   }
 
@@ -218,6 +221,15 @@ export default function TrialApplications({ user, list, catalog, queuePage = fal
                       <ApplicationDetails item={item} showName={!item.applicantName} />
                       {item.status !== 'withdrawn' && (
                         <div className="review-actions">
+                          <label className="field-label">
+                            Optional decision note
+                            <textarea rows={3} maxLength={500} value={decisionNotes[item.id] ?? ''}
+                              onChange={event => setDecisionNotes(current => ({ ...current, [item.id]: event.target.value }))}
+                              aria-describedby={`decision-note-hint-${item.id}`} />
+                          </label>
+                          <p className="field-hint" id={`decision-note-hint-${item.id}`}>
+                            Up to 500 characters. Leave blank to clear any previous note; canceling an invitation always clears it.
+                          </p>
                           {isListed(item.studyId)
                             ? <Link className="text-link" to={`/studies/${item.studyId}`}>Review study details</Link>
                             : <p className="muted">Study removed from the public catalog.</p>}
@@ -235,6 +247,7 @@ export default function TrialApplications({ user, list, catalog, queuePage = fal
                   ) : (
                     <>
                       <p className="notice status-message">{statuses[item.status].message}</p>
+                      {item.decisionNote && <p className="notice status-message">Study team note: {item.decisionNote}</p>}
                       <ApplicationDetails item={item} showName />
                       <div className="application-card-footer">
                         {isListed(item.studyId)

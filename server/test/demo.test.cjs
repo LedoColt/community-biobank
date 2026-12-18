@@ -93,23 +93,32 @@ test('demo accounts enforce their roles and persist screening decisions until an
   assert.equal(received.status, 'submitted')
   assert.equal(received.applicantName, application.applicantName)
   assert.equal(received.applicantEmail, application.applicantEmail)
+  assert.equal(received.decisionNote, null)
 
-  const decide = (status, applicationId = id, expectedStatus) => adminRequest(`/${applicationId}`, {
-    method: 'PATCH', body: { status, expectedStatus },
+  const decide = (status, applicationId = id, expectedStatus, note) => adminRequest(`/${applicationId}`, {
+    method: 'PATCH', body: { status, expectedStatus, ...(note === undefined ? {} : { note }) },
   })
   assert.equal((await decide('invitation_cancelled')).status, 409)
-  assert.equal((await decide('invited')).status, 200)
+  assert.equal((await decide('invited', id, undefined, '  Please call to arrange screening.  ')).data.application.decisionNote,
+    'Please call to arrange screening.')
+  assert.equal((await patientRequest('')).data.applications[0].decisionNote, 'Please call to arrange screening.')
+  assert.equal((await decide('ineligible', id, 'invited', 'x'.repeat(501))).status, 400)
+  assert.equal((await decide('ineligible', id, 'invited', 123)).status, 400)
 
   await server.close()
   server = await runServer(file)
   const afterRestart = (await patientRequest('')).data.applications[0]
   assert.equal(afterRestart.status, 'invited')
   assert.equal(afterRestart.applicantEmail, application.applicantEmail)
+  assert.equal(afterRestart.decisionNote, 'Please call to arrange screening.')
   assert.equal((await decide('ineligible', id, 'submitted')).status, 409)
-  assert.equal((await decide('ineligible', id, 'invited')).data.application.status, 'ineligible')
-  assert.equal((await decide('invited', id, 'ineligible')).data.application.status, 'invited')
-  assert.equal((await decide('invitation_cancelled')).status, 200)
-  assert.equal((await patientRequest('')).data.applications[0].status, 'invitation_cancelled')
+  assert.equal((await decide('ineligible', id, 'invited')).data.application.decisionNote, null)
+  const maximumNote = 'x'.repeat(500)
+  assert.equal((await decide('invited', id, 'ineligible', maximumNote)).data.application.decisionNote, maximumNote)
+  assert.equal((await decide('invitation_cancelled', id, 'invited', 'This note must not persist.')).status, 200)
+  const canceledInvitation = (await patientRequest('')).data.applications[0]
+  assert.equal(canceledInvitation.status, 'invitation_cancelled')
+  assert.equal(canceledInvitation.decisionNote, null)
   assert.equal((await decide('invited', id, 'invitation_cancelled')).status, 200)
   assert.equal((await decide('invitation_cancelled', id, 'invited')).status, 200)
 
@@ -136,7 +145,7 @@ test('demo accounts enforce their roles and persist screening decisions until an
   assert.equal((await adminRequest('')).status, 401)
 })
 
-test('adding contact fields preserves older applications and their decisions', async t => {
+test('adding contact and decision note fields preserves older applications and their decisions', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'biobank-legacy-test-'))
   const file = join(dir, 'legacy.sqlite')
   let server
@@ -148,6 +157,7 @@ test('adding contact fields preserves older applications and their decisions', a
   db.exec(`
     ALTER TABLE applications DROP COLUMN applicant_name;
     ALTER TABLE applications DROP COLUMN applicant_email;
+    ALTER TABLE applications DROP COLUMN decision_note;
     INSERT INTO applications (id, patient_username, study_id, age, diagnosis, history, medications,
       status, submitted_at, updated_at)
     VALUES ('legacy', 'patient_1', 2, 41, 'Type 2 diabetes', 'Fictional legacy history', '',
@@ -164,9 +174,10 @@ test('adding contact fields preserves older applications and their decisions', a
   assert.equal(saved.history, 'Fictional legacy history')
   assert.equal(saved.applicantName, null)
   assert.equal(saved.applicantEmail, null)
+  assert.equal(saved.decisionNote, null)
   assert.equal((await server.request('/admin/applications/legacy', {
-    method: 'PATCH', body: { status: 'invited', expectedStatus: 'ineligible' }, cookie,
-  })).status, 200)
+    method: 'PATCH', body: { status: 'invited', expectedStatus: 'ineligible', note: 'Migrated application.' }, cookie,
+  })).data.application.decisionNote, 'Migrated application.')
 })
 
 test('admins can publish recruiting and completed studies to the public catalog', async t => {

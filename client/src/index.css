@@ -493,6 +493,8 @@ textarea { resize: vertical; }
   border-top: 1px solid var(--line);
   padding-top: .9rem;
 }
+.review-actions > .field-label, .review-actions > .field-hint { flex: 1 1 100%; }
+.review-actions > .field-hint { margin-top: -.5rem; }
 .application-card-footer .button, .review-details .button { min-height: 37px; }
 .review-details { border-top: 1px solid var(--line); }
 .review-details summary { padding: .65rem 0 0; color: var(--accent-text); font-size: .93rem; }

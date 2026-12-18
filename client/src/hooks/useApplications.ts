@@ -9,6 +9,7 @@ export type Application = {
   studyTitle: string
   applicantName: string | null
   applicantEmail: string | null
+  decisionNote: string | null
   age: number
   diagnosis: string
   history: string

@@ -11,6 +11,7 @@ function ensureContactColumns(db) {
     const columns = db.prepare('PRAGMA table_info(applications)').all().map(column => column.name)
     if (!columns.includes('applicant_name')) db.exec('ALTER TABLE applications ADD COLUMN applicant_name TEXT')
     if (!columns.includes('applicant_email')) db.exec('ALTER TABLE applications ADD COLUMN applicant_email TEXT')
+    if (!columns.includes('decision_note')) db.exec('ALTER TABLE applications ADD COLUMN decision_note TEXT')
     db.exec('COMMIT')
   } catch (error) {
     db.exec('ROLLBACK')
@@ -26,6 +27,7 @@ function registerApplications(app, db, isRecruitingStudy) {
       study_id INTEGER NOT NULL REFERENCES studies (id),
       applicant_name TEXT,
       applicant_email TEXT,
+      decision_note TEXT,
       age INTEGER NOT NULL CHECK (age BETWEEN 1 AND 120),
       diagnosis TEXT NOT NULL,
       history TEXT NOT NULL,
@@ -42,7 +44,8 @@ function registerApplications(app, db, isRecruitingStudy) {
   const selectApplications = `
     SELECT applications.id, study_id AS studyId, studies.title AS studyTitle,
       applicant_name AS applicantName, applicant_email AS applicantEmail, age, diagnosis,
-      history, medications, status, submitted_at AS submittedAt, updated_at AS updatedAt
+      history, medications, decision_note AS decisionNote, status,
+      submitted_at AS submittedAt, updated_at AS updatedAt
     FROM applications JOIN studies ON studies.id = study_id
   `
   const order = 'ORDER BY submitted_at DESC, applications.id DESC'
@@ -59,11 +62,11 @@ function registerApplications(app, db, isRecruitingStudy) {
     ON CONFLICT (patient_username, study_id) WHERE status IN ('submitted', 'invited') DO NOTHING
   `)
   const withdraw = db.prepare(`
-    UPDATE applications SET status = 'withdrawn', updated_at = ?
+    UPDATE applications SET status = 'withdrawn', decision_note = NULL, updated_at = ?
     WHERE id = ? AND patient_username = ? AND status IN ('submitted', 'invited')
   `)
   const decide = db.prepare(`
-    UPDATE applications SET status = ?, updated_at = ? WHERE id = ? AND status = ?
+    UPDATE applications SET status = ?, decision_note = ?, updated_at = ? WHERE id = ? AND status = ?
       AND (? <> 'invited' OR NOT EXISTS (
         SELECT 1 FROM applications AS active
         WHERE active.patient_username = applications.patient_username
@@ -120,9 +123,16 @@ function registerApplications(app, db, isRecruitingStudy) {
   })
 
   app.patch('/api/admin/applications/:id', requireRole('admin'), (req, res) => {
-    const { status, expectedStatus } = req.body ?? {}
+    const { status, expectedStatus, note: rawNote = '' } = req.body ?? {}
     if (!decisions.includes(status)) {
       return res.status(400).json({ message: 'Choose a valid application decision.' })
+    }
+    if (typeof rawNote !== 'string') {
+      return res.status(400).json({ message: 'The decision note must be text of up to 500 characters.' })
+    }
+    const note = rawNote.trim()
+    if (note.length > 500) {
+      return res.status(400).json({ message: 'The decision note must be text of up to 500 characters.' })
     }
 
     const previous = find.get(req.params.id)
@@ -138,7 +148,8 @@ function registerApplications(app, db, isRecruitingStudy) {
       return res.status(409).json({ message: 'Only an active screening invitation can be canceled.' })
     }
 
-    const result = decide.run(status, new Date().toISOString(), req.params.id, previous.status, status)
+    const decisionNote = status === 'invitation_cancelled' ? null : note || null
+    const result = decide.run(status, decisionNote, new Date().toISOString(), req.params.id, previous.status, status)
     if (!result.changes) {
       if (status === 'invited' && find.get(req.params.id)?.status === previous.status) {
         return res.status(409).json({ message: 'This patient already has another active application for the same study.' })
